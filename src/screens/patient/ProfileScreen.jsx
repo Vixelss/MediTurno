@@ -1,97 +1,56 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
-  View, Text, TextInput, TouchableOpacity, Image,
-  StyleSheet, ScrollView, Alert, ActivityIndicator,
-  KeyboardAvoidingView, Platform, Modal,
+  View, Text, TouchableOpacity, Image,
+  StyleSheet, ScrollView, ActivityIndicator, Modal,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import DateTimePicker from '@react-native-community/datetimepicker'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as ImagePicker from 'expo-image-picker'
+import { Ionicons } from '@expo/vector-icons'
 import { colors } from '../../constants/colors'
+import { setLanguage, loadLanguage } from '../../i18n'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../services/supabase'
 import { logout } from '../../services/auth.service'
+import { useDialog } from '../../context/DialogContext'
+
+function formatearFechaDisplay(isoDate) {
+  if (!isoDate) return ''
+  const [y, m, d] = isoDate.split('-')
+  return `${d}/${m}/${y}`
+}
 
 export default function ProfileScreen({ navigation }) {
   const { perfil, session, refreshPerfil } = useAuth()
-  const [editando, setEditando] = useState(false)
-  const [nombre, setNombre] = useState(perfil?.nombre ?? '')
-  const [apellido, setApellido] = useState(perfil?.apellido ?? '')
-  const [celular, setCelular] = useState(perfil?.celular ?? '')
-  const [fechaNac, setFechaNac] = useState(
-    perfil?.fecha_nacimiento ? formatearFechaDisplay(perfil.fecha_nacimiento) : ''
-  )
-  const [guardando, setGuardando] = useState(false)
+  const { t } = useTranslation()
+  const dialog = useDialog()
+  const insets = useSafeAreaInsets()
+  const [idiomaActual, setIdiomaActual] = useState('es')
+  const [modalIdioma, setModalIdioma] = useState(false)
   const [subiendoFoto, setSubiendoFoto] = useState(false)
   const [fotoUrl, setFotoUrl] = useState(perfil?.foto_url ?? null)
-  const [mostrarPicker, setMostrarPicker] = useState(false)
-  const [fechaDate, setFechaDate] = useState(() => {
-    if (perfil?.fecha_nacimiento) {
-      const [y, m, d] = perfil.fecha_nacimiento.split('-')
-      return new Date(Number(y), Number(m) - 1, Number(d))
-    }
-    return new Date(2000, 0, 1)
-  })
 
-  function formatearFechaDisplay(isoDate) {
-    if (!isoDate) return ''
-    const [y, m, d] = isoDate.split('-')
-    return `${d}/${m}/${y}`
-  }
+  useEffect(() => {
+    loadLanguage().then(() => {
+      import('../../i18n').then(mod => {
+        const lng = mod.default.language
+        if (lng === 'en' || lng === 'es') setIdiomaActual(lng)
+      }).catch(() => {})
+    }).catch(() => {})
+  }, [])
 
-  function onChangeFecha(event, selectedDate) {
-    if (Platform.OS === 'android') {
-      setMostrarPicker(false)
-      if (event.type === 'dismissed') return
-    }
-    if (selectedDate) {
-      setFechaDate(selectedDate)
-      const d = String(selectedDate.getDate()).padStart(2, '0')
-      const m = String(selectedDate.getMonth() + 1).padStart(2, '0')
-      const y = selectedDate.getFullYear()
-      setFechaNac(`${d}/${m}/${y}`)
-    }
-  }
+  useEffect(() => { setFotoUrl(perfil?.foto_url ?? null) }, [perfil?.foto_url])
 
-  async function guardarPerfil() {
-    if (!nombre.trim() || !apellido.trim()) {
-      Alert.alert('Completa nombre y apellido')
-      return
-    }
-    if (fechaNac && fechaNac.length < 10) {
-      Alert.alert('Fecha inválida', 'Ingresa la fecha completa (DD/MM/AAAA)')
-      return
-    }
-    setGuardando(true)
-    try {
-      const updates = {
-        nombre: nombre.trim(),
-        apellido: apellido.trim(),
-        celular: celular.trim() || null,
-      }
-      if (fechaNac && fechaNac.length === 10) {
-        const partes = fechaNac.split('/')
-        updates.fecha_nacimiento = `${partes[2]}-${partes[1].padStart(2, '0')}-${partes[0].padStart(2, '0')}`
-      }
-      const { error } = await supabase
-        .from('perfiles')
-        .update(updates)
-        .eq('id', session.user.id)
-      if (error) throw error
-      await refreshPerfil()
-      Alert.alert('Perfil actualizado')
-      setEditando(false)
-    } catch (e) {
-      Alert.alert('Error', e.message)
-    } finally {
-      setGuardando(false)
-    }
+  async function cambiarIdioma(lang) {
+    setIdiomaActual(lang)
+    setModalIdioma(false)
+    await setLanguage(lang)
   }
 
   async function handleFoto() {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (status !== 'granted') {
-      Alert.alert('Permiso requerido', 'Necesitas permitir acceso a la galería.')
+      dialog.alert('Permiso requerido', 'Necesitas permitir acceso a la galería.', 'advertencia')
       return
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -105,20 +64,14 @@ export default function ProfileScreen({ navigation }) {
     setSubiendoFoto(true)
     try {
       const uri = result.assets[0].uri
-      const ext = uri.split('.').pop()?.split('?')[0] || 'jpg'
       const path = `avatars/${session.user.id}.jpg`
 
       const formData = new FormData()
-      formData.append('file', {
-        uri,
-        type: 'image/jpeg',
-        name: 'avatar.jpg',
-      })
+      formData.append('file', { uri, type: 'image/jpeg', name: 'avatar.jpg' })
 
       const { error: uploadError } = await supabase.storage
         .from('Avatars')
         .upload(path, formData, { contentType: 'image/jpeg', upsert: true })
-      if (uploadError) throw uploadError
       if (uploadError) throw uploadError
 
       const { data: urlData } = supabase.storage.from('Avatars').getPublicUrl(path)
@@ -133,17 +86,22 @@ export default function ProfileScreen({ navigation }) {
       setFotoUrl(publicUrl)
       await refreshPerfil()
     } catch (e) {
-      Alert.alert('Error al subir foto', e.message)
+      dialog.alert('Error al subir foto', e.message, 'error')
     } finally {
       setSubiendoFoto(false)
     }
   }
 
-  async function handleLogout() {
-    Alert.alert('Cerrar sesión', '¿Estás seguro?', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Cerrar sesión', style: 'destructive', onPress: () => logout().catch(() => {}) },
-    ])
+  function handleLogout() {
+    dialog.confirm({
+      titulo: t('cerrar_sesion'),
+      mensaje: '¿Estás seguro?',
+      tipo: 'pregunta',
+      destructivo: true,
+      textoConfirmar: t('cerrar_sesion'),
+      textoCancelar: t('cancelar'),
+      onConfirm: () => logout().catch(() => {}),
+    })
   }
 
   const email = session?.user?.email ?? '—'
@@ -155,9 +113,8 @@ export default function ProfileScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Text style={styles.titulo}>Mi perfil</Text>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <Text style={styles.titulo}>{t('perfil')}</Text>
 
         <View style={styles.avatarWrap}>
           <TouchableOpacity onPress={handleFoto} disabled={subiendoFoto}>
@@ -174,134 +131,114 @@ export default function ProfileScreen({ navigation }) {
               </View>
             )}
             <View style={styles.camaraBtn}>
-              <Text style={styles.camaraIcono}>📷</Text>
+              <Ionicons name="camera" size={12} color={colors.fondo} />
             </View>
           </TouchableOpacity>
           <Text style={styles.nombreCompleto}>{perfil?.nombre ?? ''} {perfil?.apellido ?? ''}</Text>
           <Text style={styles.emailTexto}>{email}</Text>
         </View>
 
+        {/* Datos personales (solo lectura + botón a pantalla de edición) */}
         <View style={styles.seccion}>
-          <View style={styles.seccionHeader}>
-            <Text style={styles.seccionTitulo}>Datos personales</Text>
-            {!editando && (
-              <TouchableOpacity onPress={() => setEditando(true)}>
-                <Text style={styles.editarLink}>Editar</Text>
-              </TouchableOpacity>
-            )}
+          <View style={styles.seccionTituloWrap}>
+            <Ionicons name="person-outline" size={16} color={colors.textoS} />
+            <Text style={styles.seccionTitulo}>{t('datos_personales')}</Text>
           </View>
-
-          {editando ? (
-            <>
-              <Text style={styles.label}>Nombre</Text>
-              <TextInput
-                style={styles.input}
-                value={nombre}
-                onChangeText={setNombre}
-                autoCapitalize="words"
-                placeholderTextColor={colors.textoClaro}
-              />
-              <Text style={styles.label}>Apellido</Text>
-              <TextInput
-                style={styles.input}
-                value={apellido}
-                onChangeText={setApellido}
-                autoCapitalize="words"
-                placeholderTextColor={colors.textoClaro}
-              />
-              <Text style={styles.label}>Celular</Text>
-              <TextInput
-                style={styles.input}
-                value={celular}
-                onChangeText={setCelular}
-                keyboardType="phone-pad"
-                placeholder="0991234567"
-                placeholderTextColor={colors.textoClaro}
-              />
-              <Text style={styles.label}>Fecha de nacimiento</Text>
-              <TouchableOpacity
-                style={styles.inputSelector}
-                onPress={() => setMostrarPicker(true)}
-              >
-                <Text style={fechaNac ? styles.selectorTexto : styles.selectorPlaceholder}>
-                  {fechaNac || 'DD/MM/AAAA'}
-                </Text>
-              </TouchableOpacity>
-              {mostrarPicker && Platform.OS === 'android' && (
-                <DateTimePicker
-                  value={fechaDate}
-                  mode="date"
-                  display="spinner"
-                  onChange={onChangeFecha}
-                  maximumDate={new Date()}
-                />
-              )}
-              {mostrarPicker && Platform.OS === 'ios' && (
-                <Modal transparent animationType="slide">
-                  <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                      <TouchableOpacity onPress={() => setMostrarPicker(false)} style={styles.modalListo}>
-                        <Text style={styles.modalListoTexto}>Listo</Text>
-                      </TouchableOpacity>
-                      <DateTimePicker
-                        value={fechaDate}
-                        mode="date"
-                        display="spinner"
-                        onChange={onChangeFecha}
-                        maximumDate={new Date()}
-                        locale="es"
-                      />
-                    </View>
-                  </View>
-                </Modal>
-              )}
-              <View style={styles.botonesEditar}>
-                <TouchableOpacity
-                  style={styles.btnCancelar}
-                  onPress={() => {
-                    setNombre(perfil?.nombre ?? '')
-                    setApellido(perfil?.apellido ?? '')
-                    setCelular(perfil?.celular ?? '')
-                    setFechaNac(perfil?.fecha_nacimiento ? formatearFechaDisplay(perfil.fecha_nacimiento) : '')
-                    setEditando(false)
-                  }}
-                >
-                  <Text style={styles.btnCancelarTexto}>Cancelar</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.btnGuardar, guardando && styles.btnDeshabilitado]}
-                  onPress={guardarPerfil}
-                  disabled={guardando}
-                >
-                  {guardando
-                    ? <ActivityIndicator color={colors.fondo} size="small" />
-                    : <Text style={styles.btnGuardarTexto}>Guardar</Text>
-                  }
-                </TouchableOpacity>
-              </View>
-            </>
-          ) : (
-            <View style={styles.infoBox}>
-              <FilaInfo label="Nombre" valor={`${perfil?.nombre ?? '—'} ${perfil?.apellido ?? ''}`} />
-              <FilaInfo label="Celular" valor={celularMostrar} />
-              <FilaInfo label="Nacimiento" valor={fechaMostrar} />
-            </View>
-          )}
-        </View>
-
-        <View style={styles.seccion}>
-          <Text style={styles.seccionTitulo}>Seguridad</Text>
-          <TouchableOpacity style={styles.opcionBtn} onPress={() => navigation.navigate('ChangePassword')}>
-            <Text style={styles.opcionTexto}>Cambiar contraseña</Text>
-            <Text style={styles.opcionFlecha}>›</Text>
+          <View style={styles.infoBox}>
+            <FilaInfo label={t('nombre_label')} valor={`${perfil?.nombre ?? '—'} ${perfil?.apellido ?? ''}`} />
+            <FilaInfo label={t('celular_label')} valor={celularMostrar} />
+            <FilaInfo label={t('nacimiento')} valor={fechaMostrar} />
+          </View>
+          <TouchableOpacity
+            style={styles.editarDatosBtn}
+            onPress={() => navigation.navigate('EditPersonalData')}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="pencil-outline" size={16} color={colors.primario} />
+            <Text style={styles.editarDatosTexto}>{t('editar_datos_personales')}</Text>
           </TouchableOpacity>
         </View>
 
+        <View style={styles.seccion}>
+          <View style={styles.seccionTituloWrap}>
+            <Ionicons name="shield-checkmark-outline" size={16} color={colors.textoS} />
+            <Text style={styles.seccionTitulo}>{t('seguridad')}</Text>
+          </View>
+          <TouchableOpacity style={styles.opcionBtn} onPress={() => navigation.navigate('ChangePassword')}>
+            <View style={styles.opcionIzq}>
+              <View style={styles.opcionIconWrap}>
+                <Ionicons name="lock-closed-outline" size={16} color={colors.primario} />
+              </View>
+              <Text style={styles.opcionTexto}>{t('cambiar_contrasena')}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textoClaro} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.seccion}>
+          <View style={styles.seccionTituloWrap}>
+            <Ionicons name="settings-outline" size={16} color={colors.textoS} />
+            <Text style={styles.seccionTitulo}>{t('preferencias')}</Text>
+          </View>
+          <View style={styles.opcionesGrupo}>
+            <TouchableOpacity style={[styles.opcionBtn, styles.opcionBtnPrimero]} onPress={() => navigation.navigate('Favoritos')}>
+              <View style={styles.opcionIzq}>
+                <View style={[styles.opcionIconWrap, { backgroundColor: colors.error + '15' }]}>
+                  <Ionicons name="heart-outline" size={16} color={colors.error} />
+                </View>
+                <Text style={styles.opcionTexto}>{t('mis_favoritos')}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textoClaro} />
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.opcionBtn, styles.opcionBtnUltimo]} onPress={() => setModalIdioma(true)}>
+              <View style={styles.opcionIzq}>
+                <View style={[styles.opcionIconWrap, { backgroundColor: colors.advertencia + '15' }]}>
+                  <Ionicons name="language-outline" size={16} color={colors.advertencia} />
+                </View>
+                <Text style={styles.opcionTexto}>{t('idioma')}</Text>
+              </View>
+              <View style={styles.opcionDer}>
+                <Text style={styles.opcionValor}>{idiomaActual === 'es' ? t('idioma_espanol') : t('idioma_ingles')}</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.textoClaro} />
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         <TouchableOpacity style={styles.btnLogout} onPress={handleLogout}>
-          <Text style={styles.btnLogoutTexto}>Cerrar sesión</Text>
+          <Ionicons name="log-out-outline" size={18} color={colors.error} />
+          <Text style={styles.btnLogoutTexto}>{t('cerrar_sesion')}</Text>
         </TouchableOpacity>
       </ScrollView>
-      </KeyboardAvoidingView>
+
+      {/* Modal idioma */}
+      <Modal visible={modalIdioma} transparent statusBarTranslucent animationType="slide" onRequestClose={() => setModalIdioma(false)}>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity style={styles.modalBackdrop} onPress={() => setModalIdioma(false)} />
+          <View style={[styles.modalSheet, { paddingBottom: insets.bottom + 24 }]}>
+            <View style={styles.modalHandle} />
+            <Text style={styles.modalTitulo}>{t('selecciona_idioma')}</Text>
+            {[
+              { cod: 'es', nombre: 'Español', bandera: '🇪🇨' },
+              { cod: 'en', nombre: 'English', bandera: '🇺🇸' },
+            ].map(({ cod, nombre, bandera }) => (
+              <TouchableOpacity
+                key={cod}
+                style={[styles.idiomaOpcion, idiomaActual === cod && styles.idiomaOpcionActiva]}
+                onPress={() => cambiarIdioma(cod)}
+              >
+                <Text style={styles.idiomaBandera}>{bandera}</Text>
+                <Text style={[styles.idiomaNombre, idiomaActual === cod && styles.idiomaNombreActivo]}>
+                  {nombre}
+                </Text>
+                {idiomaActual === cod && (
+                  <Ionicons name="checkmark-circle" size={20} color={colors.primario} />
+                )}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   )
 }
@@ -318,87 +255,100 @@ function FilaInfo({ label, valor }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.fondo },
   scroll: { paddingHorizontal: 20, paddingBottom: 40 },
-  titulo: { fontSize: 20, fontWeight: '700', color: colors.textoP, paddingTop: 16, marginBottom: 20 },
+  titulo: { fontSize: 22, fontWeight: '700', color: colors.textoP, paddingTop: 16, marginBottom: 20 },
+
   avatarWrap: { alignItems: 'center', gap: 6, marginBottom: 28 },
-  avatarImg: { width: 80, height: 80, borderRadius: 40 },
+  avatarImg: {
+    width: 88, height: 88, borderRadius: 44,
+    borderWidth: 3, borderColor: colors.borde,
+  },
   avatar: {
-    width: 80, height: 80, borderRadius: 40,
+    width: 88, height: 88, borderRadius: 44,
     backgroundColor: colors.primarioClaro,
     justifyContent: 'center', alignItems: 'center',
+    borderWidth: 3, borderColor: colors.borde,
   },
-  avatarLetra: { fontSize: 32, fontWeight: '700', color: colors.primario },
+  avatarLetra: { fontSize: 34, fontWeight: '700', color: colors.primario },
   avatarOverlay: {
-    position: 'absolute', width: 80, height: 80, borderRadius: 40,
+    position: 'absolute', width: 88, height: 88, borderRadius: 44,
     backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center',
   },
   camaraBtn: {
     position: 'absolute', bottom: 0, right: 0,
-    backgroundColor: colors.primario, borderRadius: 12,
-    width: 24, height: 24, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: colors.primario, borderRadius: 14,
+    width: 28, height: 28, justifyContent: 'center', alignItems: 'center',
+    borderWidth: 2, borderColor: colors.fondo,
   },
-  camaraIcono: { fontSize: 12 },
   nombreCompleto: { fontSize: 18, fontWeight: '700', color: colors.textoP },
   emailTexto: { fontSize: 13, color: colors.textoS },
+
   seccion: { marginBottom: 24 },
-  seccionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  seccionTituloWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
   seccionTitulo: { fontSize: 16, fontWeight: '700', color: colors.textoP },
-  editarLink: { fontSize: 14, color: colors.primario, fontWeight: '600' },
-  infoBox: { borderWidth: 1, borderColor: colors.borde, borderRadius: 8, overflow: 'hidden' },
+
+  infoBox: { borderWidth: 1, borderColor: colors.borde, borderRadius: 12, overflow: 'hidden' },
   fila: {
     flexDirection: 'row', justifyContent: 'space-between',
-    paddingHorizontal: 14, paddingVertical: 12,
+    paddingHorizontal: 14, paddingVertical: 13,
     borderBottomWidth: 1, borderBottomColor: colors.borde,
   },
   filaLabel: { fontSize: 14, color: colors.textoS },
   filaValor: { fontSize: 14, color: colors.textoP, fontWeight: '500' },
-  label: { fontSize: 14, fontWeight: '500', color: colors.textoP, marginBottom: 6, marginTop: 12 },
-  input: {
-    height: 48, borderWidth: 1, borderColor: colors.borde,
-    borderRadius: 8, paddingHorizontal: 14,
-    fontSize: 15, color: colors.textoP,
+
+  editarDatosBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    marginTop: 12, height: 48, borderRadius: 12,
+    borderWidth: 1.5, borderColor: colors.primario, backgroundColor: colors.primarioClaro,
   },
-  inputSelector: {
-    height: 48, borderWidth: 1, borderColor: colors.borde,
-    borderRadius: 8, paddingHorizontal: 14,
-    justifyContent: 'center', backgroundColor: colors.fondo,
-  },
-  selectorTexto: { fontSize: 15, color: colors.textoP },
-  selectorPlaceholder: { fontSize: 15, color: colors.textoClaro },
-  modalOverlay: {
-    flex: 1, justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  modalContent: {
-    backgroundColor: colors.fondo,
-    borderTopLeftRadius: 16, borderTopRightRadius: 16,
-    paddingBottom: 32,
-  },
-  modalListo: { alignItems: 'flex-end', padding: 16 },
-  modalListoTexto: { fontSize: 16, color: colors.primario, fontWeight: '600' },
-  botonesEditar: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  btnCancelar: {
-    flex: 1, height: 44, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.borde,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  btnCancelarTexto: { fontSize: 14, color: colors.textoS, fontWeight: '500' },
-  btnGuardar: {
-    flex: 1, height: 44, borderRadius: 8,
-    backgroundColor: colors.primario,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  btnGuardarTexto: { fontSize: 14, color: colors.fondo, fontWeight: '600' },
-  btnDeshabilitado: { opacity: 0.6 },
+  editarDatosTexto: { fontSize: 14, color: colors.primario, fontWeight: '600' },
+
   opcionBtn: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    padding: 14, borderWidth: 1, borderColor: colors.borde, borderRadius: 8,
+    padding: 14, borderWidth: 1, borderColor: colors.borde, borderRadius: 12,
   },
-  opcionTexto: { fontSize: 14, color: colors.textoP },
-  opcionFlecha: { fontSize: 20, color: colors.textoClaro },
+  opcionIzq: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  opcionIconWrap: {
+    width: 32, height: 32, borderRadius: 8,
+    backgroundColor: colors.primarioClaro,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  opcionTexto: { fontSize: 14, color: colors.textoP, fontWeight: '500' },
+
   btnLogout: {
     marginTop: 8, height: 52, borderRadius: 12,
     borderWidth: 1.5, borderColor: colors.error,
     justifyContent: 'center', alignItems: 'center',
+    flexDirection: 'row', gap: 8,
   },
   btnLogoutTexto: { color: colors.error, fontSize: 16, fontWeight: '600' },
+
+  opcionesGrupo: {
+    borderWidth: 1, borderColor: colors.borde, borderRadius: 12, overflow: 'hidden',
+  },
+  opcionBtnPrimero: { borderBottomWidth: 1, borderBottomColor: colors.borde, borderRadius: 0 },
+  opcionBtnUltimo: { borderRadius: 0 },
+  opcionDer: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  opcionValor: { fontSize: 13, color: colors.textoS },
+
+  // Modal idioma
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
+  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
+  modalSheet: {
+    backgroundColor: colors.fondo, borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    paddingHorizontal: 20, paddingTop: 12,
+  },
+  modalHandle: {
+    width: 40, height: 4, borderRadius: 2, backgroundColor: colors.borde,
+    alignSelf: 'center', marginBottom: 16,
+  },
+  modalTitulo: { fontSize: 18, fontWeight: '700', color: colors.textoP, marginBottom: 16 },
+  idiomaOpcion: {
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+    padding: 16, borderRadius: 12, borderWidth: 1, borderColor: colors.borde,
+    marginBottom: 10, backgroundColor: colors.fondoGris,
+  },
+  idiomaOpcionActiva: { borderColor: colors.primario, backgroundColor: colors.primarioClaro },
+  idiomaBandera: { fontSize: 24 },
+  idiomaNombre: { flex: 1, fontSize: 15, color: colors.textoP, fontWeight: '500' },
+  idiomaNombreActivo: { color: colors.primario, fontWeight: '600' },
 })

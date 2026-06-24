@@ -1,148 +1,164 @@
 import React, { useState, useEffect } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, Image,
-  StyleSheet, ActivityIndicator, Alert, KeyboardAvoidingView, Platform,
+  StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { format, addDays, isSameDay } from 'date-fns'
-import { es } from 'date-fns/locale'
+import { Ionicons } from '@expo/vector-icons'
+import { useTranslation } from 'react-i18next'
 import { colors } from '../../constants/colors'
 import { getHorariosDisponibles, reagendarCita } from '../../services/appointments.service'
 import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { getDateLocale } from '../../i18n'
 
-function SelectorFecha({ medico, fechaSeleccionada, onSeleccionar }) {
+// Selección de fecha + horario en una sola pantalla (mismo patrón que BookAppointment).
+function SelectorFechaHorario({ medico, fecha, onFecha, horario, onHorario, t }) {
   const dias = Array.from({ length: 14 }, (_, i) => addDays(new Date(), i + 1))
+  const locale = getDateLocale()
+  const [horarios, setHorarios] = useState([])
+  const [cargando, setCargando] = useState(false)
+
+  useEffect(() => {
+    if (!fecha) { setHorarios([]); return }
+    setCargando(true)
+    getHorariosDisponibles(medico.id, format(fecha, 'yyyy-MM-dd'))
+      .then(setHorarios)
+      .catch(() => setHorarios([]))
+      .finally(() => setCargando(false))
+  }, [fecha, medico.id])
+
   return (
-    <View style={styles.pasoContenido}>
-      <Text style={styles.pasoTitulo}>Selecciona una nueva fecha</Text>
-      <Text style={styles.pasoSub}>Horario: {medico.dias_atencion}</Text>
+    <ScrollView style={styles.pasoContenido} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+      <Text style={styles.pasoTitulo}>{t('nueva_fecha')}</Text>
+      {medico?.dias_atencion ? (
+        <View style={styles.horarioAtencionWrap}>
+          <Ionicons name="time-outline" size={14} color={colors.textoS} />
+          <Text style={styles.pasoSub}>{t('horario_label')}: {medico.dias_atencion}</Text>
+        </View>
+      ) : null}
+
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.diasScroll}>
         {dias.map(dia => {
-          const activo = fechaSeleccionada && isSameDay(dia, fechaSeleccionada)
+          const activo = fecha && isSameDay(dia, fecha)
           return (
             <TouchableOpacity
               key={dia.toISOString()}
               style={[styles.diaBtn, activo && styles.diaBtnActivo]}
-              onPress={() => onSeleccionar(dia)}
+              onPress={() => { onFecha(dia); onHorario(null) }}
             >
               <Text style={[styles.diaNombre, activo && styles.diaTextoActivo]}>
-                {format(dia, 'EEE', { locale: es }).toUpperCase()}
+                {format(dia, 'EEE', { locale }).toUpperCase()}
               </Text>
               <Text style={[styles.diaNum, activo && styles.diaTextoActivo]}>
                 {format(dia, 'd')}
               </Text>
               <Text style={[styles.diaMes, activo && styles.diaTextoActivo]}>
-                {format(dia, 'MMM', { locale: es })}
+                {format(dia, 'MMM', { locale })}
               </Text>
             </TouchableOpacity>
           )
         })}
       </ScrollView>
-    </View>
-  )
-}
 
-function SelectorHorario({ medicoId, fecha, horarioSeleccionado, onSeleccionar }) {
-  const [horarios, setHorarios] = useState([])
-  const [cargando, setCargando] = useState(true)
-
-  useEffect(() => {
-    setCargando(true)
-    getHorariosDisponibles(medicoId, format(fecha, 'yyyy-MM-dd'))
-      .then(setHorarios)
-      .catch(() => setHorarios([]))
-      .finally(() => setCargando(false))
-  }, [medicoId, fecha])
-
-  return (
-    <View style={styles.pasoContenido}>
-      <Text style={styles.pasoTitulo}>Selecciona un horario</Text>
-      <Text style={styles.pasoSub}>{format(fecha, "EEEE d 'de' MMMM", { locale: es })}</Text>
-      {cargando ? (
-        <ActivityIndicator color={colors.primario} style={{ marginTop: 32 }} />
-      ) : horarios.length === 0 ? (
-        <Text style={styles.sinHorarios}>No hay horarios disponibles para este día.</Text>
-      ) : (
-        <View style={styles.horariosGrid}>
-          {horarios.map(h => {
-            const activo = horarioSeleccionado?.id === h.id
-            return (
-              <TouchableOpacity
-                key={h.id}
-                style={[styles.horarioBtn, activo && styles.horarioBtnActivo]}
-                onPress={() => onSeleccionar(h)}
-              >
-                <Text style={[styles.horarioTexto, activo && styles.horarioTextoActivo]}>
-                  {h.hora_inicio.slice(0, 5)}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
+      {fecha && (
+        <View style={{ marginTop: 24 }}>
+          <Text style={styles.seccionLabel}>
+            {t('horarios_disponibles')} — {format(fecha, "EEEE d 'de' MMMM", { locale })}
+          </Text>
+          {cargando ? (
+            <ActivityIndicator color={colors.primario} style={{ marginTop: 20 }} />
+          ) : horarios.length === 0 ? (
+            <View style={styles.sinHorariosWrap}>
+              <Ionicons name="time-outline" size={28} color={colors.textoClaro} />
+              <Text style={styles.sinHorarios}>{t('sin_horarios_dia')}</Text>
+            </View>
+          ) : (
+            <View style={styles.horariosGrid}>
+              {horarios.map(h => {
+                const activo = horario?.id === h.id
+                return (
+                  <TouchableOpacity
+                    key={h.id}
+                    style={[styles.horarioBtn, activo && styles.horarioBtnActivo]}
+                    onPress={() => onHorario(h)}
+                  >
+                    <Text style={[styles.horarioTexto, activo && styles.horarioTextoActivo]}>
+                      {h.hora_inicio.slice(0, 5)}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          )}
         </View>
       )}
-    </View>
+    </ScrollView>
   )
 }
 
 export default function RescheduleAppointmentScreen({ route, navigation }) {
   const { cita } = route.params
   const { session } = useAuth()
+  const { t } = useTranslation()
+  const dialog = useDialog()
   const medico = cita.medicos
   const perfil = medico?.perfil
   const nombre = `Dr${medico?.genero === 'femenino' ? 'a' : ''}. ${perfil?.nombre ?? ''} ${perfil?.apellido ?? ''}`
 
-  const [paso, setPaso] = useState(1)
   const [fecha, setFecha] = useState(null)
   const [horario, setHorario] = useState(null)
   const [guardando, setGuardando] = useState(false)
 
-  async function confirmar() {
-    if (paso === 1) {
-      if (!fecha) { Alert.alert('Selecciona una fecha'); return }
-      setPaso(2)
-      return
+  async function ejecutarReagendamiento() {
+    setGuardando(true)
+    try {
+      await reagendarCita(cita.id, {
+        pacienteId: session.user.id,
+        medicoId: medico.id,
+        nuevoHorarioId: horario.id,
+      })
+      dialog.showDialog({
+        titulo: t('estado_reprogramada'),
+        mensaje: 'Tu cita ha sido reprogramada exitosamente.',
+        tipo: 'exito',
+        botones: [{
+          text: t('aceptar'),
+          style: 'default',
+          onPress: () => navigation.navigate('AppointmentsTab', { screen: 'Appointments', params: { tabInicial: 'Próximas' } }),
+        }],
+      })
+    } catch (e) {
+      dialog.alert('Error', e.message, 'error')
+    } finally {
+      setGuardando(false)
     }
-    if (!horario) { Alert.alert('Selecciona un horario'); return }
+  }
 
-    Alert.alert(
-      'Confirmar reagendamiento',
-      `¿Reagendar la cita al ${format(fecha, "d 'de' MMMM", { locale: es })} a las ${horario.hora_inicio.slice(0, 5)}?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar',
-          onPress: async () => {
-            setGuardando(true)
-            try {
-              await reagendarCita(cita.id, {
-                pacienteId: session.user.id,
-                medicoId: medico.id,
-                nuevoHorarioId: horario.id,
-              })
-              Alert.alert('Cita reagendada', 'Tu cita ha sido reprogramada exitosamente.', [
-                {
-                  text: 'OK',
-                  onPress: () => navigation.navigate('AppointmentsTab', { screen: 'Appointments', params: { tabInicial: 'Próximas' } }),
-                },
-              ])
-            } catch (e) {
-              Alert.alert('Error', e.message)
-            } finally {
-              setGuardando(false)
-            }
-          },
-        },
-      ]
-    )
+  function confirmar() {
+    if (!fecha) { dialog.alert('', t('nueva_fecha'), 'advertencia'); return }
+    if (!horario) { dialog.alert('', t('selecciona_horario'), 'advertencia'); return }
+    dialog.confirm({
+      titulo: t('confirmar_reagendamiento'),
+      mensaje: `${format(fecha, "d 'de' MMMM", { locale: getDateLocale() })} · ${horario.hora_inicio.slice(0, 5)}`,
+      tipo: 'pregunta',
+      textoConfirmar: t('aceptar'),
+      textoCancelar: t('cancelar'),
+      onConfirm: ejecutarReagendamiento,
+    })
   }
 
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => paso > 1 ? setPaso(p => p - 1) : navigation.goBack()}>
-            <Text style={styles.volverTexto}>{'< Volver'}</Text>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => navigation.goBack()}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="arrow-back" size={22} color={colors.primario} />
           </TouchableOpacity>
           <View style={styles.headerMedico}>
             {medico?.foto_url ? (
@@ -159,25 +175,16 @@ export default function RescheduleAppointmentScreen({ route, navigation }) {
               <Text style={styles.headerEsp}>{medico?.especialidades?.nombre}</Text>
             </View>
           </View>
-          {/* Indicador de 2 pasos */}
-          <View style={styles.indicador}>
-            {[1, 2].map(n => (
-              <React.Fragment key={n}>
-                <View style={[styles.paso, paso >= n && styles.pasoActivo]}>
-                  <Text style={[styles.pasoNum, paso >= n && styles.pasoNumActivo]}>{n}</Text>
-                </View>
-                {n < 2 && <View style={[styles.lineaPaso, paso > n && styles.lineaPasoActiva]} />}
-              </React.Fragment>
-            ))}
-          </View>
         </View>
 
-        {paso === 1 && (
-          <SelectorFecha medico={medico} fechaSeleccionada={fecha} onSeleccionar={d => { setFecha(d); setHorario(null) }} />
-        )}
-        {paso === 2 && (
-          <SelectorHorario medicoId={medico.id} fecha={fecha} horarioSeleccionado={horario} onSeleccionar={setHorario} />
-        )}
+        <SelectorFechaHorario
+          medico={medico}
+          fecha={fecha}
+          onFecha={setFecha}
+          horario={horario}
+          onHorario={setHorario}
+          t={t}
+        />
 
         <View style={styles.footer}>
           <TouchableOpacity
@@ -185,10 +192,14 @@ export default function RescheduleAppointmentScreen({ route, navigation }) {
             onPress={confirmar}
             disabled={guardando}
           >
-            {guardando
-              ? <ActivityIndicator color={colors.fondo} />
-              : <Text style={styles.btnContinuarTexto}>{paso === 2 ? 'Confirmar reagendamiento' : 'Continuar'}</Text>
-            }
+            {guardando ? (
+              <ActivityIndicator color={colors.fondo} />
+            ) : (
+              <>
+                <Text style={styles.btnContinuarTexto}>{t('confirmar_reagendamiento')}</Text>
+                <Ionicons name="checkmark-circle-outline" size={18} color={colors.fondo} />
+              </>
+            )}
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -200,49 +211,45 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.fondo },
 
   header: {
-    paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12,
-    borderBottomWidth: 1, borderBottomColor: colors.borde, gap: 10,
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14,
+    borderBottomWidth: 1, borderBottomColor: colors.borde, gap: 12,
   },
-  volverTexto: { fontSize: 15, color: colors.primario, fontWeight: '500', marginBottom: 8 },
+  backBtn: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: colors.primarioClaro,
+    justifyContent: 'center', alignItems: 'center',
+  },
   headerMedico: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headerAvatar: { width: 40, height: 40, borderRadius: 20 },
   headerAvatarPH: { backgroundColor: colors.primarioClaro, justifyContent: 'center', alignItems: 'center' },
-  headerNombre: { fontSize: 14, fontWeight: '700', color: colors.textoP },
-  headerEsp: { fontSize: 12, color: colors.textoS },
+  headerNombre: { fontSize: 15, fontWeight: '700', color: colors.textoP },
+  headerEsp: { fontSize: 13, color: colors.textoS },
 
-  indicador: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
-  paso: {
-    width: 28, height: 28, borderRadius: 14,
-    borderWidth: 1.5, borderColor: colors.borde,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  pasoActivo: { backgroundColor: colors.primario, borderColor: colors.primario },
-  pasoNum: { fontSize: 13, fontWeight: '700', color: colors.textoClaro },
-  pasoNumActivo: { color: colors.fondo },
-  lineaPaso: { flex: 1, height: 1.5, backgroundColor: colors.borde },
-  lineaPasoActiva: { backgroundColor: colors.primario },
+  pasoContenido: { flex: 1, paddingHorizontal: 20, paddingTop: 20 },
+  pasoTitulo: { fontSize: 18, fontWeight: '700', color: colors.textoP, marginBottom: 4 },
+  horarioAtencionWrap: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 16 },
+  pasoSub: { fontSize: 13, color: colors.textoS },
+  seccionLabel: { fontSize: 14, fontWeight: '600', color: colors.textoP, marginBottom: 12 },
 
-  pasoContenido: { flex: 1, paddingHorizontal: 16, paddingTop: 20 },
-  pasoTitulo: { fontSize: 17, fontWeight: '700', color: colors.textoP, marginBottom: 4 },
-  pasoSub: { fontSize: 13, color: colors.textoS, marginBottom: 16 },
-
-  diasScroll: { flexGrow: 0 },
+  diasScroll: { flexGrow: 0, marginTop: 4 },
   diaBtn: {
-    width: 64, alignItems: 'center', paddingVertical: 10,
-    marginRight: 8, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.borde,
+    alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14,
+    borderRadius: 12, borderWidth: 1, borderColor: colors.borde,
+    marginRight: 8, minWidth: 68, backgroundColor: colors.fondo,
   },
   diaBtnActivo: { backgroundColor: colors.primario, borderColor: colors.primario },
-  diaNombre: { fontSize: 11, color: colors.textoS, fontWeight: '500' },
-  diaNum: { fontSize: 20, fontWeight: '700', color: colors.textoP, marginVertical: 2 },
-  diaMes: { fontSize: 11, color: colors.textoS },
+  diaNombre: { fontSize: 11, color: colors.textoS, fontWeight: '600' },
+  diaNum: { fontSize: 22, fontWeight: '700', color: colors.textoP, marginVertical: 2 },
+  diaMes: { fontSize: 11, color: colors.textoClaro },
   diaTextoActivo: { color: colors.fondo },
 
-  sinHorarios: { marginTop: 32, textAlign: 'center', color: colors.textoS, fontSize: 14 },
+  sinHorariosWrap: { alignItems: 'center', marginTop: 24, gap: 8 },
+  sinHorarios: { textAlign: 'center', color: colors.textoS, fontSize: 14 },
   horariosGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   horarioBtn: {
-    paddingHorizontal: 16, paddingVertical: 10,
+    paddingHorizontal: 20, paddingVertical: 12,
     borderRadius: 8, borderWidth: 1, borderColor: colors.borde,
+    backgroundColor: colors.fondo,
   },
   horarioBtnActivo: { backgroundColor: colors.primario, borderColor: colors.primario },
   horarioTexto: { fontSize: 15, fontWeight: '600', color: colors.textoP },
@@ -252,6 +259,7 @@ const styles = StyleSheet.create({
   btnContinuar: {
     height: 52, backgroundColor: colors.primario,
     borderRadius: 12, justifyContent: 'center', alignItems: 'center',
+    flexDirection: 'row', gap: 8,
   },
   btnDeshabilitado: { opacity: 0.6 },
   btnContinuarTexto: { color: colors.fondo, fontSize: 16, fontWeight: '600' },

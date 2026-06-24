@@ -11,14 +11,15 @@ export default function WelcomeScreen({ navigation }) {
       <View style={styles.container}>
         <View style={styles.logoWrap}>
           <Image source={logo} style={styles.logo} resizeMode="contain" />
+          <Text style={styles.tagline}>Tu salud, a un turno de distancia</Text>
         </View>
 
         <View style={styles.botones}>
-          <TouchableOpacity style={styles.btnPrimario} onPress={() => navigation.navigate('Login')}>
+          <TouchableOpacity style={styles.btnPrimario} onPress={() => navigation.navigate('Login')} activeOpacity={0.85}>
             <Text style={styles.btnPrimarioTexto}>Iniciar sesión</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.btnSecundario} onPress={() => navigation.navigate('Register')}>
-            <Text style={styles.btnSecundarioTexto}>Registrarse</Text>
+          <TouchableOpacity style={styles.btnSecundario} onPress={() => navigation.navigate('Register')} activeOpacity={0.85}>
+            <Text style={styles.btnSecundarioTexto}>Crear cuenta</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -29,8 +30,9 @@ export default function WelcomeScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.fondo },
   container: { flex: 1, justifyContent: 'space-between', paddingHorizontal: 24, paddingVertical: 48 },
-  logoWrap: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  logoWrap: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
   logo: { width: 220, height: 220 },
+  tagline: { fontSize: 15, color: colors.textoS, textAlign: 'center' },
   botones: { gap: 12 },
   btnPrimario: {
     height: 52, backgroundColor: colors.primario,

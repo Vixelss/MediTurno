@@ -4,10 +4,11 @@ import { ActivityIndicator, View } from 'react-native'
 import { useAuth } from '../context/AuthContext'
 import AuthNavigator from './AuthNavigator'
 import PatientTabNavigator from './PatientTabNavigator'
+import DoctorTabNavigator from './DoctorTabNavigator'
 import { colors } from '../constants/colors'
 
 export default function AppNavigator() {
-  const { session, cargando } = useAuth()
+  const { session, perfil, cargando } = useAuth()
 
   if (cargando) {
     return (
@@ -19,7 +20,12 @@ export default function AppNavigator() {
 
   return (
     <NavigationContainer>
-      {session ? <PatientTabNavigator /> : <AuthNavigator />}
+      {!session
+        ? <AuthNavigator />
+        : perfil?.rol === 'medico'
+          ? <DoctorTabNavigator />
+          : <PatientTabNavigator />
+      }
     </NavigationContainer>
   )
 }

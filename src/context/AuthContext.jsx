@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { supabase } from '../services/supabase'
+import { registrarPushToken } from '../services/push.service'
 
 const AuthContext = createContext(null)
 
@@ -35,6 +36,8 @@ export function AuthProvider({ children }) {
         .eq('id', userId)
         .single()
       setPerfil(data)
+      // Registrar push token en segundo plano, sin bloquear
+      registrarPushToken(userId).catch(() => {})
     } finally {
       setCargando(false)
     }

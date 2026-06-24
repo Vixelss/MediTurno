@@ -13,12 +13,15 @@ import {
   Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { Ionicons } from '@expo/vector-icons'
 import { colors } from '../../constants/colors'
 import { login } from '../../services/auth.service'
+import { useDialog } from '../../context/DialogContext'
 
 const logo = require('../../../assets/logo.png')
 
 export default function LoginScreen({ navigation }) {
+  const dialog = useDialog()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [mostrarPassword, setMostrarPassword] = useState(false)
@@ -26,15 +29,14 @@ export default function LoginScreen({ navigation }) {
 
   async function handleLogin() {
     if (!email.trim() || !password) {
-      Alert.alert('Campos requeridos', 'Por favor completa todos los campos.')
+      dialog.alert('Campos requeridos', 'Por favor completa todos los campos.', 'error')
       return
     }
     setCargando(true)
     try {
       await login(email.trim().toLowerCase(), password)
-      // La navegación la maneja AuthContext automáticamente al detectar la sesión
     } catch (error) {
-      Alert.alert('Error al iniciar sesión', traducirError(error.message))
+      dialog.alert('Error al iniciar sesión', traducirError(error.message), 'error')
     } finally {
       setCargando(false)
     }
@@ -51,7 +53,6 @@ export default function LoginScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Logo */}
           <View style={styles.logoArea}>
             <Image source={logo} style={styles.logo} resizeMode="contain" />
           </View>
@@ -59,23 +60,25 @@ export default function LoginScreen({ navigation }) {
           <Text style={styles.titulo}>Bienvenido</Text>
           <Text style={styles.subtitulo}>Inicia sesión para continuar</Text>
 
-          {/* Email */}
           <Text style={styles.label}>Correo electrónico</Text>
-          <TextInput
-            style={styles.input}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="correo@ejemplo.com"
-            placeholderTextColor={colors.textoClaro}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="next"
-          />
+          <View style={styles.inputConIcono}>
+            <Ionicons name="mail-outline" size={18} color={colors.textoClaro} />
+            <TextInput
+              style={styles.inputInner}
+              value={email}
+              onChangeText={setEmail}
+              placeholder="correo@ejemplo.com"
+              placeholderTextColor={colors.textoClaro}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
 
-          {/* Contraseña */}
           <Text style={styles.label}>Contraseña</Text>
           <View style={styles.inputConIcono}>
+            <Ionicons name="lock-closed-outline" size={18} color={colors.textoClaro} />
             <TextInput
               style={styles.inputInner}
               value={password}
@@ -90,7 +93,11 @@ export default function LoginScreen({ navigation }) {
               onPress={() => setMostrarPassword(v => !v)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.verText}>{mostrarPassword ? 'Ocultar' : 'Ver'}</Text>
+              <Ionicons
+                name={mostrarPassword ? 'eye-off-outline' : 'eye-outline'}
+                size={20}
+                color={colors.textoClaro}
+              />
             </TouchableOpacity>
           </View>
 
@@ -101,7 +108,6 @@ export default function LoginScreen({ navigation }) {
             <Text style={styles.linkTexto}>¿Olvidaste tu contraseña?</Text>
           </TouchableOpacity>
 
-          {/* Botón principal */}
           <TouchableOpacity
             style={[styles.boton, cargando && styles.botonDeshabilitado]}
             onPress={handleLogin}
@@ -114,7 +120,6 @@ export default function LoginScreen({ navigation }) {
             }
           </TouchableOpacity>
 
-          {/* Link a registro */}
           <View style={styles.filaPie}>
             <Text style={styles.pieTexto}>¿No tienes cuenta? </Text>
             <TouchableOpacity onPress={() => navigation.navigate('Register')}>
@@ -156,7 +161,7 @@ const styles = StyleSheet.create({
   },
 
   titulo: {
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: '700',
     color: colors.textoP,
     marginBottom: 4,
@@ -167,48 +172,30 @@ const styles = StyleSheet.create({
     marginBottom: 28,
   },
 
-  // Campos
   label: {
     fontSize: 14,
     fontWeight: '500',
     color: colors.textoP,
     marginBottom: 6,
   },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: colors.borde,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    fontSize: 15,
-    color: colors.textoP,
-    backgroundColor: colors.fondo,
-    marginBottom: 16,
-  },
   inputConIcono: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
+    height: 50,
     borderWidth: 1,
     borderColor: colors.borde,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 14,
     backgroundColor: colors.fondo,
-    marginBottom: 12,
+    marginBottom: 16,
+    gap: 10,
   },
   inputInner: {
     flex: 1,
     fontSize: 15,
     color: colors.textoP,
   },
-  verText: {
-    fontSize: 13,
-    color: colors.primario,
-    fontWeight: '500',
-    paddingLeft: 8,
-  },
 
-  // Link olvidé contraseña
   linkOlvide: {
     alignSelf: 'flex-end',
     marginBottom: 24,
@@ -219,7 +206,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  // Botón — full-width, padding generoso
   boton: {
     height: 52,
     backgroundColor: colors.primario,
@@ -237,7 +223,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // Pie
   filaPie: {
     flexDirection: 'row',
     justifyContent: 'center',

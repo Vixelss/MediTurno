@@ -7,12 +7,12 @@ export async function login(email, password) {
   return data
 }
 
-export async function register({ nombre, apellido, email, celular, fecha_nacimiento, password }) {
+export async function register({ nombre, apellido, email, celular, fecha_nacimiento, password, tipo_documento, numero_documento }) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      data: { nombre, apellido, celular, fecha_nacimiento },
+      data: { nombre, apellido, celular, fecha_nacimiento, tipo_documento, numero_documento },
     },
   })
   if (error) throw error
@@ -24,6 +24,8 @@ export async function register({ nombre, apellido, email, celular, fecha_nacimie
       p_apellido: apellido,
       p_celular: celular,
       p_fecha_nacimiento: fecha_nacimiento,
+      p_tipo_documento: tipo_documento,
+      p_numero_documento: numero_documento,
     })
     if (perfilError) throw perfilError
   }

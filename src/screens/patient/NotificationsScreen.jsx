@@ -1,14 +1,16 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity,
-  StyleSheet, ActivityIndicator,
+  StyleSheet, ActivityIndicator, RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { format, parseISO } from 'date-fns'
-import { es } from 'date-fns/locale'
+import { Ionicons } from '@expo/vector-icons'
 import { colors } from '../../constants/colors'
 import { getNotificaciones, marcarLeida, marcarTodasLeidas } from '../../services/notifications.service'
 import { useAuth } from '../../context/AuthContext'
+import { useTranslation } from 'react-i18next'
+import { getDateLocale } from '../../i18n'
 
 const TIPO_COLOR = {
   cita_confirmada:   colors.exito,
@@ -18,31 +20,33 @@ const TIPO_COLOR = {
 }
 
 const TIPO_ICONO = {
-  cita_confirmada:   '✅',
-  cita_cancelada:    '❌',
-  cita_reprogramada: '🔄',
-  recordatorio:      '🔔',
+  cita_confirmada:   'checkmark-circle',
+  cita_cancelada:    'close-circle',
+  cita_reprogramada: 'refresh-circle',
+  recordatorio:      'notifications',
 }
 
 function NotifCard({ notif, onPress }) {
   const color = TIPO_COLOR[notif.tipo] ?? colors.primario
-  const icono = TIPO_ICONO[notif.tipo] ?? '🔔'
+  const iconName = TIPO_ICONO[notif.tipo] ?? 'notifications'
   const fecha = notif.created_at
-    ? format(parseISO(notif.created_at), "d MMM · HH:mm", { locale: es })
+    ? format(parseISO(notif.created_at), "d MMM · HH:mm", { locale: getDateLocale() })
     : ''
 
   return (
     <TouchableOpacity
-      style={[styles.card, notif.leida && styles.cardLeida]}
+      style={[styles.card, !notif.leida && styles.cardNoLeida]}
       onPress={onPress}
       activeOpacity={0.75}
     >
       <View style={[styles.iconoWrap, { backgroundColor: color + '20' }]}>
-        <Text style={styles.icono}>{icono}</Text>
+        <Ionicons name={iconName} size={22} color={color} />
       </View>
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
-          <Text style={[styles.cardTitulo, notif.leida && styles.textoLeido]}>{notif.titulo}</Text>
+          <Text style={[styles.cardTitulo, notif.leida && styles.textoLeido]} numberOfLines={1}>
+            {notif.titulo}
+          </Text>
           {!notif.leida && <View style={styles.dot} />}
         </View>
         <Text style={[styles.cardMensaje, notif.leida && styles.textoLeido]} numberOfLines={2}>
@@ -56,11 +60,14 @@ function NotifCard({ notif, onPress }) {
 
 export default function NotificationsScreen({ navigation }) {
   const { session } = useAuth()
+  const { t } = useTranslation()
   const [notifs, setNotifs] = useState([])
   const [cargando, setCargando] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
 
-  const cargar = useCallback(async () => {
-    setCargando(true)
+  const cargar = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true)
+    else setCargando(true)
     try {
       const data = await getNotificaciones(session.user.id)
       setNotifs(data)
@@ -68,6 +75,7 @@ export default function NotificationsScreen({ navigation }) {
       setNotifs([])
     } finally {
       setCargando(false)
+      setRefreshing(false)
     }
   }, [session])
 
@@ -101,10 +109,18 @@ export default function NotificationsScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <Text style={styles.titulo}>Notificaciones</Text>
+        <View style={styles.headerLeft}>
+          <Text style={styles.titulo}>{t('notificaciones')}</Text>
+          {sinLeer > 0 && (
+            <View style={styles.badgeCount}>
+              <Text style={styles.badgeCountTexto}>{sinLeer}</Text>
+            </View>
+          )}
+        </View>
         {sinLeer > 0 && (
-          <TouchableOpacity onPress={handleMarcarTodas}>
-            <Text style={styles.marcarLink}>Marcar todas leídas</Text>
+          <TouchableOpacity onPress={handleMarcarTodas} style={styles.marcarBtn}>
+            <Ionicons name="checkmark-done-outline" size={16} color={colors.primario} />
+            <Text style={styles.marcarLink}>{t('marcar_leidas')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -116,9 +132,18 @@ export default function NotificationsScreen({ navigation }) {
           data={notifs}
           keyExtractor={n => n.id}
           contentContainerStyle={styles.lista}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => cargar(true)}
+              tintColor={colors.primario}
+              colors={[colors.primario]}
+            />
+          }
           ListEmptyComponent={
             <View style={styles.vacio}>
-              <Text style={styles.vacioTexto}>No tienes notificaciones</Text>
+              <Ionicons name="notifications-outline" size={44} color={colors.textoClaro} />
+              <Text style={styles.vacioTexto}>{t('sin_notificaciones')}</Text>
             </View>
           }
           renderItem={({ item }) => (
@@ -134,32 +159,48 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.fondoGris },
   header: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12,
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14,
     backgroundColor: colors.fondo, borderBottomWidth: 1, borderBottomColor: colors.borde,
   },
-  titulo: { fontSize: 20, fontWeight: '700', color: colors.textoP },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  titulo: { fontSize: 22, fontWeight: '700', color: colors.textoP },
+  badgeCount: {
+    backgroundColor: colors.error,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    minWidth: 20,
+    alignItems: 'center',
+  },
+  badgeCountTexto: { color: colors.fondo, fontSize: 11, fontWeight: '700' },
+  marcarBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   marcarLink: { fontSize: 13, color: colors.primario, fontWeight: '600' },
 
   lista: { padding: 16, gap: 10 },
-  vacio: { alignItems: 'center', paddingTop: 60 },
+  vacio: { alignItems: 'center', paddingTop: 60, gap: 12 },
   vacioTexto: { fontSize: 15, color: colors.textoS },
 
   card: {
-    flexDirection: 'row', gap: 12, padding: 14,
-    backgroundColor: colors.fondo, borderRadius: 8,
+    flexDirection: 'row', gap: 12, padding: 16,
+    backgroundColor: colors.fondo, borderRadius: 12,
     borderWidth: 1, borderColor: colors.borde,
+    shadowColor: colors.textoP,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  cardLeida: { opacity: 0.6 },
+  cardNoLeida: { backgroundColor: colors.primarioClaro, borderColor: colors.primario + '50' },
   iconoWrap: {
-    width: 44, height: 44, borderRadius: 22,
+    width: 46, height: 46, borderRadius: 23,
     justifyContent: 'center', alignItems: 'center',
+    flexShrink: 0,
   },
-  icono: { fontSize: 20 },
   cardBody: { flex: 1, gap: 3 },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  cardTitulo: { fontSize: 14, fontWeight: '700', color: colors.textoP, flex: 1 },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  cardTitulo: { fontSize: 14, fontWeight: '700', color: colors.textoP, flex: 1, marginRight: 6 },
   textoLeido: { fontWeight: '400', color: colors.textoS },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primario },
-  cardMensaje: { fontSize: 13, color: colors.textoS, lineHeight: 18 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primario, flexShrink: 0, marginTop: 3 },
+  cardMensaje: { fontSize: 13, color: colors.textoS, lineHeight: 19 },
   cardFecha: { fontSize: 11, color: colors.textoClaro, marginTop: 2 },
 })

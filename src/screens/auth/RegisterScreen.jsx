@@ -14,10 +14,24 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import DateTimePicker from '@react-native-community/datetimepicker'
+import { Ionicons } from '@expo/vector-icons'
+import { useTranslation } from 'react-i18next'
 import { colors } from '../../constants/colors'
 import { register } from '../../services/auth.service'
+import { validarDocumento, validarCelularEC, fechaMaximaNacimiento, esMayorDeEdad } from '../../utils/documentos'
+import { useDialog } from '../../context/DialogContext'
+
+const MAX_FECHA_NAC = fechaMaximaNacimiento(18)
+
+const TIPOS_DOC = [
+  { valor: 'cedula',    clave: 'doc_cedula',    teclado: 'number-pad',  maxLength: 10 },
+  { valor: 'pasaporte', clave: 'doc_pasaporte', teclado: 'default',     maxLength: 20 },
+  { valor: 'ruc',       clave: 'doc_ruc',       teclado: 'number-pad',  maxLength: 13 },
+]
 
 export default function RegisterScreen({ navigation }) {
+  const { t } = useTranslation()
+  const dialog = useDialog()
   const [form, setForm] = useState({
     nombre: '',
     apellido: '',
@@ -25,11 +39,14 @@ export default function RegisterScreen({ navigation }) {
     celular: '',
     fecha_nacimiento: '',
     password: '',
+    tipo_documento: 'cedula',
+    numero_documento: '',
   })
   const [mostrarPassword, setMostrarPassword] = useState(false)
   const [cargando, setCargando] = useState(false)
   const [mostrarPicker, setMostrarPicker] = useState(false)
   const [fechaDate, setFechaDate] = useState(new Date(2000, 0, 1))
+  // (filtro de edad: el picker no deja elegir fechas que impliquen < 18 años)
 
   function actualizar(campo, valor) {
     setForm(prev => ({ ...prev, [campo]: valor }))
@@ -50,25 +67,37 @@ export default function RegisterScreen({ navigation }) {
   }
 
   function validar() {
-    const { nombre, apellido, email, celular, fecha_nacimiento, password } = form
+    const { nombre, apellido, email, celular, fecha_nacimiento, password, tipo_documento, numero_documento } = form
     if (!nombre.trim() || !apellido.trim()) {
-      Alert.alert('Campos requeridos', 'Por favor ingresa tu nombre y apellido.')
+      dialog.alert(t('campos_requeridos'), 'Por favor ingresa tu nombre y apellido.', 'error')
       return false
     }
     if (!email.trim() || !email.includes('@')) {
-      Alert.alert('Correo inválido', 'Ingresa un correo electrónico válido.')
+      dialog.alert('Correo inválido', 'Ingresa un correo electrónico válido.', 'error')
       return false
     }
-    if (!celular.trim() || celular.replace(/\D/g, '').length < 9) {
-      Alert.alert('Celular inválido', 'Ingresa un número de celular válido (mínimo 9 dígitos).')
+    const docResult = validarDocumento(tipo_documento, numero_documento)
+    if (!docResult.valido) {
+      dialog.alert(t('doc_invalido'), t(docResult.claveError), 'error')
+      return false
+    }
+    if (!validarCelularEC(celular)) {
+      dialog.alert(t('celular_invalido'), t('celular_invalido_msg'), 'error')
       return false
     }
     if (!fecha_nacimiento || fecha_nacimiento.length < 10) {
-      Alert.alert('Fecha inválida', 'Ingresa tu fecha de nacimiento completa (DD/MM/AAAA).')
+      dialog.alert(t('fecha_invalida'), 'Ingresa tu fecha de nacimiento completa (DD/MM/AAAA).', 'error')
+      return false
+    }
+    // Convertir DD/MM/AAAA → ISO para validar edad.
+    const [dd, mm, aaaa] = fecha_nacimiento.split('/')
+    const iso = `${aaaa}-${mm?.padStart(2, '0')}-${dd?.padStart(2, '0')}`
+    if (!esMayorDeEdad(iso, 18)) {
+      dialog.alert(t('edad_minima'), t('edad_minima_msg'), 'error')
       return false
     }
     if (!password || password.length < 6) {
-      Alert.alert('Contraseña corta', 'La contraseña debe tener al menos 6 caracteres.')
+      dialog.alert('Contraseña corta', 'La contraseña debe tener al menos 6 caracteres.', 'error')
       return false
     }
     return true
@@ -87,14 +116,17 @@ export default function RegisterScreen({ navigation }) {
         celular: form.celular.trim(),
         fecha_nacimiento: fechaISO,
         password: form.password,
+        tipo_documento: form.tipo_documento,
+        numero_documento: form.numero_documento.trim(),
       })
-      Alert.alert(
-        'Registro exitoso',
-        'Revisa tu correo para confirmar tu cuenta.',
-        [{ text: 'Ir al login', onPress: () => navigation.navigate('Login') }]
-      )
+      dialog.showDialog({
+        titulo: 'Registro exitoso',
+        mensaje: 'Revisa tu correo para confirmar tu cuenta.',
+        tipo: 'exito',
+        botones: [{ text: 'Ir al login', style: 'default', onPress: () => navigation.navigate('Login') }],
+      })
     } catch (error) {
-      Alert.alert('Error al registrarse', traducirError(error.message))
+      dialog.alert('Error al registrarse', traducirError(error.message), 'error')
     } finally {
       setCargando(false)
     }
@@ -111,16 +143,13 @@ export default function RegisterScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Header con botón volver */}
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.volver}>
-            <Text style={styles.volverTexto}>{'< Volver'}</Text>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={22} color={colors.primario} />
           </TouchableOpacity>
 
-          {/* Heading — "Crear cuenta" en 18px bold negro */}
           <Text style={styles.titulo}>Crear cuenta</Text>
           <Text style={styles.subtitulo}>Completa tus datos para registrarte</Text>
 
-          {/* Nombre */}
           <Text style={styles.label}>Nombre</Text>
           <TextInput
             style={styles.input}
@@ -132,7 +161,6 @@ export default function RegisterScreen({ navigation }) {
             returnKeyType="next"
           />
 
-          {/* Apellido */}
           <Text style={styles.label}>Apellido</Text>
           <TextInput
             style={styles.input}
@@ -144,39 +172,83 @@ export default function RegisterScreen({ navigation }) {
             returnKeyType="next"
           />
 
-          {/* Correo */}
           <Text style={styles.label}>Correo electrónico</Text>
-          <TextInput
-            style={styles.input}
-            value={form.email}
-            onChangeText={v => actualizar('email', v)}
-            placeholder="correo@ejemplo.com"
-            placeholderTextColor={colors.textoClaro}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="next"
-          />
+          <View style={styles.inputConIcono}>
+            <Ionicons name="mail-outline" size={18} color={colors.textoClaro} />
+            <TextInput
+              style={styles.inputInner}
+              value={form.email}
+              onChangeText={v => actualizar('email', v)}
+              placeholder="correo@ejemplo.com"
+              placeholderTextColor={colors.textoClaro}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
 
-          {/* Celular */}
+          <Text style={styles.label}>{t('tipo_documento')}</Text>
+          <View style={styles.docTipoFila}>
+            {TIPOS_DOC.map(({ valor, clave }) => {
+              const activo = form.tipo_documento === valor
+              return (
+                <TouchableOpacity
+                  key={valor}
+                  style={[styles.docTipoBtn, activo && styles.docTipoBtnActivo]}
+                  onPress={() => {
+                    actualizar('tipo_documento', valor)
+                    actualizar('numero_documento', '')
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.docTipoTexto, activo && styles.docTipoTextoActivo]}>
+                    {t(clave)}
+                  </Text>
+                </TouchableOpacity>
+              )
+            })}
+          </View>
+
+          <Text style={styles.label}>{t('numero_documento')}</Text>
+          <View style={styles.inputConIcono}>
+            <Ionicons name="card-outline" size={18} color={colors.textoClaro} />
+            <TextInput
+              style={styles.inputInner}
+              value={form.numero_documento}
+              onChangeText={v => actualizar('numero_documento', v)}
+              placeholder={form.tipo_documento === 'pasaporte' ? 'AB123456' : '0102030405'}
+              placeholderTextColor={colors.textoClaro}
+              keyboardType={TIPOS_DOC.find(d => d.valor === form.tipo_documento)?.teclado}
+              maxLength={TIPOS_DOC.find(d => d.valor === form.tipo_documento)?.maxLength}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
+
           <Text style={styles.label}>Celular</Text>
-          <TextInput
-            style={styles.input}
-            value={form.celular}
-            onChangeText={v => actualizar('celular', v)}
-            placeholder="0991234567"
-            placeholderTextColor={colors.textoClaro}
-            keyboardType="phone-pad"
-            returnKeyType="next"
-          />
+          <View style={styles.inputConIcono}>
+            <Ionicons name="call-outline" size={18} color={colors.textoClaro} />
+            <TextInput
+              style={styles.inputInner}
+              value={form.celular}
+              onChangeText={v => actualizar('celular', v)}
+              placeholder="0991234567"
+              placeholderTextColor={colors.textoClaro}
+              keyboardType="phone-pad"
+              maxLength={10}
+              returnKeyType="next"
+            />
+          </View>
 
-          {/* Fecha de nacimiento */}
           <Text style={styles.label}>Fecha de nacimiento</Text>
           <TouchableOpacity
             style={styles.inputSelector}
             onPress={() => setMostrarPicker(true)}
           >
-            <Text style={form.fecha_nacimiento ? styles.selectorTexto : styles.selectorPlaceholder}>
+            <Ionicons name="calendar-outline" size={18} color={colors.textoClaro} />
+            <Text style={[styles.selectorTexto, !form.fecha_nacimiento && styles.selectorPlaceholder]}>
               {form.fecha_nacimiento || 'DD/MM/AAAA'}
             </Text>
           </TouchableOpacity>
@@ -186,7 +258,7 @@ export default function RegisterScreen({ navigation }) {
               mode="date"
               display="spinner"
               onChange={onChangeFecha}
-              maximumDate={new Date()}
+              maximumDate={MAX_FECHA_NAC}
             />
           )}
           {mostrarPicker && Platform.OS === 'ios' && (
@@ -201,7 +273,7 @@ export default function RegisterScreen({ navigation }) {
                     mode="date"
                     display="spinner"
                     onChange={onChangeFecha}
-                    maximumDate={new Date()}
+                    maximumDate={MAX_FECHA_NAC}
                     locale="es"
                   />
                 </View>
@@ -209,9 +281,9 @@ export default function RegisterScreen({ navigation }) {
             </Modal>
           )}
 
-          {/* Contraseña */}
           <Text style={styles.label}>Contraseña</Text>
           <View style={styles.inputConIcono}>
+            <Ionicons name="lock-closed-outline" size={18} color={colors.textoClaro} />
             <TextInput
               style={styles.inputInner}
               value={form.password}
@@ -226,11 +298,14 @@ export default function RegisterScreen({ navigation }) {
               onPress={() => setMostrarPassword(v => !v)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.verText}>{mostrarPassword ? 'Ocultar' : 'Ver'}</Text>
+              <Ionicons
+                name={mostrarPassword ? 'eye-off-outline' : 'eye-outline'}
+                size={20}
+                color={colors.textoClaro}
+              />
             </TouchableOpacity>
           </View>
 
-          {/* Botón — full-width, esquinas rectas (no pill) */}
           <TouchableOpacity
             style={[styles.boton, cargando && styles.botonDeshabilitado]}
             onPress={handleRegister}
@@ -274,13 +349,14 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
 
-  volver: {
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primarioClaro,
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 20,
-  },
-  volverTexto: {
-    fontSize: 15,
-    color: colors.primario,
-    fontWeight: '500',
   },
 
   titulo: {
@@ -295,7 +371,6 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
 
-  // Campos con borde visible
   label: {
     fontSize: 14,
     fontWeight: '500',
@@ -303,10 +378,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   input: {
-    height: 48,
+    height: 50,
     borderWidth: 1,
     borderColor: colors.borde,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 14,
     fontSize: 15,
     color: colors.textoP,
@@ -316,39 +391,45 @@ const styles = StyleSheet.create({
   inputConIcono: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
+    height: 50,
     borderWidth: 1,
     borderColor: colors.borde,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 14,
     backgroundColor: colors.fondo,
-    marginBottom: 28,
+    marginBottom: 16,
+    gap: 10,
   },
   inputInner: {
     flex: 1,
     fontSize: 15,
     color: colors.textoP,
   },
-  verText: {
-    fontSize: 13,
-    color: colors.primario,
-    fontWeight: '500',
-    paddingLeft: 8,
-  },
 
-  // Selector de fecha
+  docTipoFila: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  docTipoBtn: {
+    flex: 1, paddingVertical: 10, borderRadius: 10,
+    borderWidth: 1, borderColor: colors.borde,
+    alignItems: 'center', backgroundColor: colors.fondo,
+  },
+  docTipoBtnActivo: { backgroundColor: colors.primarioClaro, borderColor: colors.primario },
+  docTipoTexto: { fontSize: 13, color: colors.textoS, fontWeight: '500' },
+  docTipoTextoActivo: { color: colors.primario, fontWeight: '700' },
+
   inputSelector: {
-    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 50,
     borderWidth: 1,
     borderColor: colors.borde,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 14,
-    justifyContent: 'center',
     backgroundColor: colors.fondo,
     marginBottom: 16,
+    gap: 10,
   },
-  selectorTexto: { fontSize: 15, color: colors.textoP },
-  selectorPlaceholder: { fontSize: 15, color: colors.textoClaro },
+  selectorTexto: { fontSize: 15, color: colors.textoP, flex: 1 },
+  selectorPlaceholder: { color: colors.textoClaro },
   modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -370,11 +451,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // Botón full-width, esquinas rectas (borderRadius: 8, no pill)
   boton: {
     height: 52,
     backgroundColor: colors.primario,
-    borderRadius: 8,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,

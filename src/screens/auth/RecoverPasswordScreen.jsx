@@ -12,17 +12,20 @@ import {
   Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { Ionicons } from '@expo/vector-icons'
 import { colors } from '../../constants/colors'
 import { recoverPassword } from '../../services/auth.service'
+import { useDialog } from '../../context/DialogContext'
 
 export default function RecoverPasswordScreen({ navigation }) {
+  const dialog = useDialog()
   const [email, setEmail] = useState('')
   const [cargando, setCargando] = useState(false)
   const [enviado, setEnviado] = useState(false)
 
   async function handleRecuperar() {
     if (!email.trim() || !email.includes('@')) {
-      Alert.alert('Correo inválido', 'Ingresa un correo electrónico válido.')
+      dialog.alert('Correo inválido', 'Ingresa un correo electrónico válido.', 'error')
       return
     }
     setCargando(true)
@@ -30,7 +33,7 @@ export default function RecoverPasswordScreen({ navigation }) {
       await recoverPassword(email.trim().toLowerCase())
       setEnviado(true)
     } catch (error) {
-      Alert.alert('Error', traducirError(error.message))
+      dialog.alert('Error', traducirError(error.message), 'error')
     } finally {
       setCargando(false)
     }
@@ -40,13 +43,13 @@ export default function RecoverPasswordScreen({ navigation }) {
     return (
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.volver}>
-            <Text style={styles.volverTexto}>{'< Volver'}</Text>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={22} color={colors.primario} />
           </TouchableOpacity>
 
           <View style={styles.exitoArea}>
             <View style={styles.exitoIcono}>
-              <Text style={styles.exitoIconoTexto}>✓</Text>
+              <Ionicons name="checkmark" size={36} color={colors.fondo} />
             </View>
             <Text style={styles.exitoTitulo}>Correo enviado</Text>
             <Text style={styles.exitoMensaje}>
@@ -78,8 +81,8 @@ export default function RecoverPasswordScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.volver}>
-            <Text style={styles.volverTexto}>{'< Volver'}</Text>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={22} color={colors.primario} />
           </TouchableOpacity>
 
           <Text style={styles.titulo}>Recuperar contraseña</Text>
@@ -88,18 +91,21 @@ export default function RecoverPasswordScreen({ navigation }) {
           </Text>
 
           <Text style={styles.label}>Correo electrónico</Text>
-          <TextInput
-            style={styles.input}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="correo@ejemplo.com"
-            placeholderTextColor={colors.textoClaro}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="done"
-            onSubmitEditing={handleRecuperar}
-          />
+          <View style={styles.inputConIcono}>
+            <Ionicons name="mail-outline" size={18} color={colors.textoClaro} />
+            <TextInput
+              style={styles.inputInner}
+              value={email}
+              onChangeText={setEmail}
+              placeholder="correo@ejemplo.com"
+              placeholderTextColor={colors.textoClaro}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="done"
+              onSubmitEditing={handleRecuperar}
+            />
+          </View>
 
           <TouchableOpacity
             style={[styles.boton, cargando && styles.botonDeshabilitado]}
@@ -143,13 +149,14 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
 
-  volver: {
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primarioClaro,
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 28,
-  },
-  volverTexto: {
-    fontSize: 15,
-    color: colors.primario,
-    fontWeight: '500',
   },
 
   titulo: {
@@ -171,16 +178,22 @@ const styles = StyleSheet.create({
     color: colors.textoP,
     marginBottom: 6,
   },
-  input: {
-    height: 48,
+  inputConIcono: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 50,
     borderWidth: 1,
     borderColor: colors.borde,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 14,
-    fontSize: 15,
-    color: colors.textoP,
     backgroundColor: colors.fondo,
     marginBottom: 24,
+    gap: 10,
+  },
+  inputInner: {
+    flex: 1,
+    fontSize: 15,
+    color: colors.textoP,
   },
 
   boton: {
@@ -210,25 +223,19 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  // Estado de éxito
   exitoArea: {
     flex: 1,
     alignItems: 'center',
     paddingTop: 40,
   },
   exitoIcono: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
     backgroundColor: colors.exito,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
-  },
-  exitoIconoTexto: {
-    fontSize: 32,
-    color: colors.fondo,
-    fontWeight: '700',
   },
   exitoTitulo: {
     fontSize: 20,
